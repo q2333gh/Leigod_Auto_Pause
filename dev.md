@@ -25,3 +25,16 @@ Recommended publish command:
 ```powershell
 dotnet publish src/Leigod_Auto_Pause/Leigod_Auto_Pause.csproj /p:PublishProfile=ReleaseSingleFile -o artifacts/publish/single-file
 ```
+
+## CI/CD
+
+GitHub Actions builds, tests, and publishes the single-file artifact on every push to `main` and on pull requests.
+
+To publish a GitHub Release, push a tag that starts with `v`:
+
+```powershell
+git tag v2.1.0
+git push origin v2.1.0
+```
+
+The tag workflow uploads `Leigod_Auto_Pause.exe` and `Leigod_Auto_Pause-win-x64-single-file.zip` to the matching GitHub Release. You can also start the same workflow from the Actions tab with `workflow_dispatch` and a tag input.

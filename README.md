@@ -36,7 +36,7 @@
 
 1. **下载启动器**
    
-   * 从 [Releases页面](https://github.com/assortest/Leigod_Auto_Pause/releases) 下载最新版单文件 `Leigod_Auto_Pause.exe`
+   * 从 [Releases页面](https://github.com/q2333gh/Leigod_Auto_Pause/releases) 下载最新版单文件 `Leigod_Auto_Pause.exe`
 2. **首次运行**
    
    * 双击发布页下载得到的 `Leigod_Auto_Pause.exe`
@@ -75,13 +75,13 @@
 ### 状态示例
 
 **空闲状态** → 等待加速开始
-![image](https://github.com/assortest/Leigod_Auto_Pause/blob/main/image/IDLE.png)
+![image](https://github.com/q2333gh/Leigod_Auto_Pause/blob/main/image/IDLE.png)
 
 **监控中状态** → 游戏正常运行
-![image](https://github.com/assortest/Leigod_Auto_Pause/blob/main/image/ACTIVE.png)
+![image](https://github.com/q2333gh/Leigod_Auto_Pause/blob/main/image/ACTIVE.png)
 
 **倒计时状态** → 游戏已退出，等待重启
-![image](https://github.com/assortest/Leigod_Auto_Pause/blob/main/image/COUNTING.png)
+![image](https://github.com/q2333gh/Leigod_Auto_Pause/blob/main/image/COUNTING.png)
 
 ## 🤝 贡献指南
 

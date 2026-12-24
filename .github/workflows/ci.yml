@@ -4,12 +4,24 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish, for example v2.1.0. Leave empty to skip the GitHub Release."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   build-test-publish:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -32,9 +44,64 @@ jobs:
       - name: Publish
         run: dotnet publish src/Leigod_Auto_Pause/Leigod_Auto_Pause.csproj -c Release /p:PublishProfile=ReleaseSingleFile -o artifacts/publish/single-file -v minimal
 
+      - name: Stage release files
+        shell: pwsh
+        run: |
+          $exe = "artifacts/publish/single-file/Leigod_Auto_Pause.exe"
+          if (-not (Test-Path $exe)) {
+            throw "Missing published executable: $exe"
+          }
+
+          New-Item -ItemType Directory -Force -Path "artifacts/release" | Out-Null
+          Copy-Item $exe "artifacts/release/Leigod_Auto_Pause.exe" -Force
+          if (Test-Path "artifacts/release/Leigod_Auto_Pause-win-x64-single-file.zip") {
+            Remove-Item "artifacts/release/Leigod_Auto_Pause-win-x64-single-file.zip" -Force
+          }
+          Compress-Archive -Path $exe -DestinationPath "artifacts/release/Leigod_Auto_Pause-win-x64-single-file.zip" -Force
+
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
         with:
           name: Leigod_Auto_Pause-win-x64-single-file
-          path: artifacts/publish/single-file
+          path: |
+            artifacts/release/Leigod_Auto_Pause.exe
+            artifacts/release/Leigod_Auto_Pause-win-x64-single-file.zip
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        shell: pwsh
+        run: |
+          $tag = "$env:RELEASE_TAG".Trim()
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            throw "Release tag is empty."
+          }
+          if ($tag -notmatch '^v') {
+            throw "Release tag must start with v: $tag"
+          }
+
+          $files = @(
+            "artifacts/release/Leigod_Auto_Pause.exe",
+            "artifacts/release/Leigod_Auto_Pause-win-x64-single-file.zip"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) {
+              throw "Missing release file: $file"
+            }
+          }
+
+          gh release view $tag --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to upload assets to existing release $tag"
+            }
+          } else {
+            gh release create $tag @files --title $tag --generate-notes --latest
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to create release $tag"
+            }
+          }
