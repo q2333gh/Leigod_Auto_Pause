@@ -24,7 +24,7 @@ namespace AsarSharp.Utils
         public static bool IsFileExecutable(string pathToFile)
         {
             byte[] firstTwoBytes = new byte[2];
-            using FileStream fileStream = File.Open(pathToFile, FileMode.Open);
+            using FileStream fileStream = File.Open(pathToFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             fileStream.Read(firstTwoBytes, offset: 0, count: 2);
 
             // As it turns out, the first 2 bytes of an executable in UTF8 encoding

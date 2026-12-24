@@ -232,7 +232,13 @@ namespace AsarSharp
             // but the amount of bytes it takes.
             uint headerJsonStringSize;
             string headerJsonString;
-            _archiveFileStream = File.Open(_archiveFilePath, FileMode.Open);
+            // Electron keeps app.asar open while LeiGod is running. Open read-only and
+            // allow other readers/writers so extraction does not require exclusive access.
+            _archiveFileStream = File.Open(
+                _archiveFilePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite);
 
             byte[] headerSizeBuffer = new byte[8];
             {

@@ -149,6 +149,7 @@ class Program
     public static async Task<bool> ApplyPatch(string asarPath)
     {
         string? tempDir = null;
+        string? patchedAsarPath = null;
         try
         {
             Console.WriteLine("正在查找目标文件");
@@ -191,15 +192,29 @@ class Program
                 Console.WriteLine("正在备份原始文件");
             }
 
+            patchedAsarPath = ArchivePathSafety.EnsurePathWithinRoot(Path.GetTempPath(), tempDir + ".asar");
             Console.WriteLine("正在重新打包文件");
-            using (var archiver = new AsarArchiver(tempDir, asarPath))
+            using (var archiver = new AsarArchiver(tempDir, patchedAsarPath))
             {
                 archiver.Archive();
             }
 
             Console.WriteLine("打包完成！");
+            Console.WriteLine("正在释放被占用的 app.asar...");
+            var installDirectory = Path.GetDirectoryName(Path.GetDirectoryName(asarPath)!)
+                ?? throw new InvalidOperationException("无法从 app.asar 路径解析雷神安装目录。");
+            var closedCount = new LeigodProcessCloser().CloseProcessesForInstallDirectory(installDirectory);
+            if (closedCount > 0)
+            {
+                Console.WriteLine($"已关闭 {closedCount} 个雷神进程。");
+            }
+
+            AsarFileAccess.WaitUntilExclusiveAccess(asarPath, TimeSpan.FromSeconds(8));
             Console.WriteLine("正在用新文件覆盖原文件...");
+            AsarFileAccess.ReplaceFile(patchedAsarPath, asarPath);
             Console.WriteLine("操作成功！");
+            Console.WriteLine("正在验证覆盖结果...");
+            await VerifyPatchedAsarAsync(asarPath, fileBytes);
             Console.WriteLine("正在更新状态信息...");
             Thread.Sleep(2000);
 
@@ -220,6 +235,7 @@ class Program
         finally
         {
             TryDeleteSafeTempDirectory(tempDir);
+            TryDeleteSafeTempFile(patchedAsarPath);
         }
 
         return true;
@@ -337,6 +353,32 @@ class Program
         return $"\"{arg.Replace("\"", "\\\"")}\"";
     }
 
+    private static void TryDeleteSafeTempFile(string? tempFile)
+    {
+        if (string.IsNullOrWhiteSpace(tempFile) || !File.Exists(tempFile))
+        {
+            return;
+        }
+
+        try
+        {
+            var validatedTempFile = ArchivePathSafety.EnsurePathWithinRoot(Path.GetTempPath(), tempFile);
+            var fileName = Path.GetFileName(validatedTempFile);
+            if (!fileName.StartsWith(TempPatchDirectoryPrefix, StringComparison.Ordinal) ||
+                !fileName.EndsWith(".asar", StringComparison.OrdinalIgnoreCase))
+            {
+                Console.WriteLine($"跳过清理未知临时文件: {validatedTempFile}");
+                return;
+            }
+
+            File.Delete(validatedTempFile);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"跳过不安全的临时文件清理: {ex.Message}");
+        }
+    }
+
     private static void TryDeleteSafeTempDirectory(string? tempDir)
     {
         if (string.IsNullOrWhiteSpace(tempDir) || !Directory.Exists(tempDir))
@@ -360,6 +402,45 @@ class Program
         catch (Exception ex)
         {
             Console.WriteLine($"跳过不安全的临时目录清理: {ex.Message}");
+        }
+    }
+
+    private static async Task VerifyPatchedAsarAsync(string asarPath, byte[] expectedFileBytes)
+    {
+        if (!File.Exists(asarPath))
+        {
+            throw new FileNotFoundException("补丁后的 app.asar 不存在，无法验证覆盖结果。", asarPath);
+        }
+
+        string? verificationDir = null;
+        try
+        {
+            verificationDir = Path.Combine(Path.GetTempPath(), TempPatchDirectoryPrefix + "Verify_" + Path.GetRandomFileName());
+            verificationDir = ArchivePathSafety.EnsurePathWithinRoot(Path.GetTempPath(), verificationDir);
+            Directory.CreateDirectory(verificationDir);
+
+            using (var extractor = new AsarExtractor(asarPath, verificationDir))
+            {
+                extractor.Extract();
+            }
+
+            var extractedFilePath = ArchivePathSafety.CombineWithinRoot(verificationDir, FileToReplace);
+            if (!File.Exists(extractedFilePath))
+            {
+                throw new InvalidDataException($"验证失败：未在补丁后的 app.asar 中找到 {FileToReplace}。");
+            }
+
+            var actualFileBytes = await File.ReadAllBytesAsync(extractedFilePath);
+            if (!actualFileBytes.AsSpan().SequenceEqual(expectedFileBytes))
+            {
+                throw new InvalidDataException("验证失败：补丁后的 main.js 内容与下载文件不一致。");
+            }
+
+            Console.WriteLine("覆盖结果验证成功！");
+        }
+        finally
+        {
+            TryDeleteSafeTempDirectory(verificationDir);
         }
     }
 

@@ -30,11 +30,13 @@ dotnet publish src/Leigod_Auto_Pause/Leigod_Auto_Pause.csproj /p:PublishProfile=
 
 GitHub Actions builds, tests, and publishes the single-file artifact on every push to `main` and on pull requests.
 
-To publish a GitHub Release, push a tag that starts with `v`:
+Every successful push to `main` also bumps the latest `vX.Y.Z` patch version, creates the tag, and publishes a GitHub Release with `Leigod_Auto_Pause.exe` and `Leigod_Auto_Pause-win-x64-single-file.zip`.
+
+Manual tag publishing still works:
 
 ```powershell
 git tag v2.1.0
 git push origin v2.1.0
 ```
 
-The tag workflow uploads `Leigod_Auto_Pause.exe` and `Leigod_Auto_Pause-win-x64-single-file.zip` to the matching GitHub Release. You can also start the same workflow from the Actions tab with `workflow_dispatch` and a tag input.
+You can also start the same workflow from the Actions tab with `workflow_dispatch` and a tag input. After a release is published, share `https://github.com/q2333gh/Leigod_Auto_Pause/releases/tag/<tag>`.
