@@ -17,4 +17,11 @@ public class BootstrapArgumentsTests
         var parsed = BootstrapArguments.Parse([BootstrapArguments.PerformInstallFlag, @"D:\Leigod"]);
         Assert.Equal(@"D:\Leigod", parsed.InstallDirectory);
     }
+
+    [Fact]
+    public void Parse_WhenNoWaitFlagPresent_ReturnsNoWaitTrue()
+    {
+        var parsed = BootstrapArguments.Parse([BootstrapArguments.NoWaitFlag]);
+        Assert.True(parsed.NoWait);
+    }
 }

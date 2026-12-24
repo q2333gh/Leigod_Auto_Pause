@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Principal;
 using AsarSharp;
+using Leigod_Auto_Pause;
 using Leigod_Auto_Pause.Installer;
 using SettingManager;
 
@@ -22,9 +23,12 @@ class Program
 
     static async Task Main(string[] args)
     {
+        PatchLog.Initialize();
+        PatchLog.Write($"args={string.Join(' ', args)}");
         try
         {
             var bootstrapArgs = BootstrapArguments.Parse(args);
+            PatchLog.Write($"installedLaunch={bootstrapArgs.IsInstalledLaunch}; noWait={bootstrapArgs.NoWait}; installDirectory={bootstrapArgs.InstallDirectory}");
             var currentExePath = Environment.ProcessPath ?? throw new InvalidOperationException("Unable to resolve the current executable path.");
             var currentDirectory = InstallDirectorySafety.NormalizeDirectoryPath(AppContext.BaseDirectory);
 
@@ -63,10 +67,11 @@ class Program
                 return;
             }
 
-            await RunPatchAndLaunchAsync(currentDirectory);
+            await RunPatchAndLaunchAsync(currentDirectory, bootstrapArgs.NoWait);
         }
         catch (Exception ex)
         {
+            PatchLog.Write($"Fatal error: {ex}");
             ShowError($"Unexpected error:\n\n{ex.Message}", "Fatal error");
         }
     }
@@ -110,20 +115,23 @@ class Program
         await Task.CompletedTask;
     }
 
-    private static async Task RunPatchAndLaunchAsync(string currentDirectory)
+    private static async Task RunPatchAndLaunchAsync(string currentDirectory, bool noWait)
     {
         if (!InstallDirectorySafety.TryValidateInstallDirectory(currentDirectory, null, out var normalizedCurrentDirectory, out var errorMessage))
         {
+            PatchLog.Write($"Launch validation failed: {errorMessage}");
             ShowError(errorMessage, "Launch failed");
             return;
         }
 
         var asarPath = Path.Combine(normalizedCurrentDirectory, "resources", "app.asar");
+        PatchLog.Write($"asarPath={asarPath}");
 
         if (await NeedUpdate(asarPath))
         {
             AllocConsole();
             Console.OutputEncoding = System.Text.Encoding.UTF8;
+            PatchLog.AttachConsole();
             Console.WriteLine("First run or update detected. Fetching the plugin.");
             var patchSuccess = await ApplyPatch(asarPath);
             if (patchSuccess)
@@ -137,13 +145,17 @@ class Program
                 Console.ForegroundColor = ConsoleColor.Red;
                 Console.WriteLine("Patch failed. Press any key to exit.");
                 Console.ResetColor();
-                Console.ReadKey();
+                if (!noWait)
+                {
+                    Console.ReadKey();
+                }
             }
 
             FreeConsole();
             return;
         }
 
+        PatchLog.Write("No update needed. Starting LeiGod.");
         LaunchLeigod(normalizedCurrentDirectory);
     }
 
@@ -239,12 +251,14 @@ class Program
         var settings = Manager.Load();
         if (settings is null || string.IsNullOrEmpty(settings.PatchedAsarHash))
         {
+            PatchLog.Write("NeedUpdate=true because no previous patch state was found.");
             return true;
         }
 
         var currentAsarHash = GetFileSha256(asarPath);
         if (!string.Equals(currentAsarHash, settings.PatchedAsarHash, StringComparison.OrdinalIgnoreCase))
         {
+            PatchLog.Write($"NeedUpdate=true because app.asar hash changed. current={currentAsarHash}; saved={settings.PatchedAsarHash}");
             return true;
         }
 
@@ -252,8 +266,9 @@ class Program
         client.DefaultRequestHeaders.Add("User-Agent", "Leigod Auto Pause Patch Tool");
         var jsBytes = await client.GetByteArrayAsync(JsDownloadUrl);
         var remoteJsHash = GetBytesSha256(jsBytes);
-
-        return !string.Equals(remoteJsHash, settings.AppliedJsHash, StringComparison.OrdinalIgnoreCase);
+        var needsUpdate = !string.Equals(remoteJsHash, settings.AppliedJsHash, StringComparison.OrdinalIgnoreCase);
+        PatchLog.Write($"NeedUpdate={needsUpdate}; remoteJs={remoteJsHash}; savedJs={settings.AppliedJsHash}");
+        return needsUpdate;
     }
 
     public static string GetFileSha256(string filePath)
@@ -471,6 +486,7 @@ class Program
 
     private static void ShowError(string message, string caption)
     {
+        PatchLog.Write($"{caption}: {message}");
         MessageBox(IntPtr.Zero, message, caption, 0x10);
     }
 }

@@ -37,6 +37,15 @@
 3. 等待 GitHub Actions 成功。`main` 推送会自动递增 patch 版本、打 `v*` tag，并创建 Release。
 4. 把 Release 链接发给用户，格式：`https://github.com/q2333gh/Leigod_Auto_Pause/releases/tag/<tag>`
 5. 同时给出直接下载：`https://github.com/q2333gh/Leigod_Auto_Pause/releases/download/<tag>/Leigod_Auto_Pause.exe`
+6. CI/CD 完成后立刻做本地验证，不要只给链接：
+   - 用本地 shell，不要用 pc-mcp-shell。
+   - 下载刚发布的 exe 到本地，覆盖雷神安装目录中的 `Leigod_Auto_Pause.exe`。
+   - 启动：在安装目录执行 `.\Leigod_Auto_Pause.exe --installed-launch --no-wait`。若当前 shell 不是管理员，用提升权限启动。
+   - 实时查看日志，确认是否还要继续修：
+     - `%APPDATA%\LeigodPatcher\launcher.log`
+     - 安装目录下的 `Leigod_Auto_Pause.log`
+   - 日志出现 `Patch failed`、`still in use`、`Verification failed`、`Fatal error` 时，继续修代码并重新走发布和本地验证。
+   - 直到日志出现 `Overwrite verification succeeded` 或 `No update needed`。
 
 手动补发时：
 

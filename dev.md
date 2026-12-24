@@ -40,3 +40,5 @@ git push origin v2.1.0
 ```
 
 You can also start the same workflow from the Actions tab with `workflow_dispatch` and a tag input. After a release is published, share `https://github.com/q2333gh/Leigod_Auto_Pause/releases/tag/<tag>`.
+
+The launcher appends realtime logs to `%APPDATA%\LeigodPatcher\launcher.log` and `Leigod_Auto_Pause.log` next to the running exe. After CI publishes a release, download that exe, start it with `--installed-launch --no-wait`, and inspect those logs before considering the change done.
