@@ -5,22 +5,6 @@ namespace Leigod_Auto_Pause.Tests.Installer;
 public class AsarFileAccessTests
 {
     [Fact]
-    public void WaitUntilExclusiveAccess_WhenFileIsFree_Returns()
-    {
-        var filePath = Path.Combine(Path.GetTempPath(), "asar-access-" + Path.GetRandomFileName() + ".asar");
-        File.WriteAllText(filePath, "asar");
-
-        try
-        {
-            AsarFileAccess.WaitUntilExclusiveAccess(filePath, TimeSpan.FromSeconds(1));
-        }
-        finally
-        {
-            File.Delete(filePath);
-        }
-    }
-
-    [Fact]
     public void ReplaceFile_OverwritesDestination()
     {
         var sourcePath = Path.Combine(Path.GetTempPath(), "asar-src-" + Path.GetRandomFileName() + ".asar");

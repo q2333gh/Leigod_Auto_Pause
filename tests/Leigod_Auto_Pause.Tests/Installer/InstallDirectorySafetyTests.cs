@@ -27,7 +27,7 @@ public class InstallDirectorySafetyTests
             out var errorMessage);
 
         Assert.False(isValid);
-        Assert.Contains("范围过大", errorMessage);
+        Assert.Contains("too broad", errorMessage);
     }
 
     [Fact]
@@ -40,6 +40,6 @@ public class InstallDirectorySafetyTests
             out var errorMessage);
 
         Assert.False(isValid);
-        Assert.Contains("安装标记", errorMessage);
+        Assert.Contains("missing required LeiGod install files", errorMessage);
     }
 }

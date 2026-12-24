@@ -30,11 +30,11 @@ public static class InstallDirectorySafety
         out string errorMessage)
     {
         normalizedPath = string.Empty;
-        errorMessage = "未识别为有效的雷神安装目录，为避免误操作已停止。";
+        errorMessage = "The folder is not a valid LeiGod install directory. Stopped to avoid modifying the wrong location.";
 
         if (string.IsNullOrWhiteSpace(directoryPath))
         {
-            errorMessage = "安装目录为空，为避免误操作已停止。";
+            errorMessage = "The install directory is empty. Stopped to avoid modifying the wrong location.";
             return false;
         }
 
@@ -44,13 +44,13 @@ public static class InstallDirectorySafety
         }
         catch (Exception)
         {
-            errorMessage = "安装目录格式无效，为避免误操作已停止。";
+            errorMessage = "The install directory path is invalid. Stopped to avoid modifying the wrong location.";
             return false;
         }
 
         if (IsRejectedBroadDirectory(normalizedPath))
         {
-            errorMessage = $"目录 '{normalizedPath}' 范围过大，为避免误操作已停止。";
+            errorMessage = $"Directory '{normalizedPath}' is too broad. Stopped to avoid modifying the wrong location.";
             return false;
         }
 
@@ -58,7 +58,7 @@ public static class InstallDirectorySafety
         var validatedPath = normalizedPath;
         if (!RequiredRelativePaths.All(relativePath => pathExists(Path.Combine(validatedPath, relativePath))))
         {
-            errorMessage = $"目录 '{normalizedPath}' 不包含完整的雷神安装标记，为避免误操作已停止。";
+            errorMessage = $"Directory '{normalizedPath}' is missing required LeiGod install files.";
             return false;
         }
 

@@ -59,7 +59,7 @@ public class LaunchBootstrapTests : IDisposable
             ]);
 
         Assert.Equal(BootstrapAction.Abort, result.Action);
-        Assert.Contains("多个", result.ErrorMessage);
+        Assert.Contains("multiple equally likely", result.ErrorMessage);
     }
 
     public void Dispose()

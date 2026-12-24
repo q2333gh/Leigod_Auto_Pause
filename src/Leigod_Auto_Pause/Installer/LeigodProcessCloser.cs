@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Leigod_Auto_Pause.Installer;
 
@@ -25,42 +27,31 @@ public sealed class LeigodProcessCloser
         var normalizedInstallDirectory = InstallDirectorySafety.NormalizeDirectoryPath(installDirectory);
         var closedCount = 0;
 
-        foreach (var processName in ProcessNames)
+        for (var attempt = 0; attempt < 8; attempt++)
         {
-            Process[] processes;
-            try
+            closedCount += CloseMatchingProcesses(normalizedInstallDirectory);
+            if (!HasMatchingProcesses(normalizedInstallDirectory))
             {
-                processes = _getProcessesByName(processName);
-            }
-            catch
-            {
-                continue;
+                break;
             }
 
-            foreach (var process in processes)
-            {
-                using (process)
-                {
-                    if (process.Id == Environment.ProcessId)
-                    {
-                        continue;
-                    }
-
-                    var processPath = _getProcessPath(process);
-                    if (!IsProcessInInstallDirectory(processPath, normalizedInstallDirectory))
-                    {
-                        continue;
-                    }
-
-                    if (_closeProcess(process))
-                    {
-                        closedCount++;
-                    }
-                }
-            }
+            Thread.Sleep(250);
         }
 
         return closedCount;
+    }
+
+    private bool ShouldCloseProcess(Process process, string normalizedInstallDirectory)
+    {
+        var processPath = _getProcessPath(process);
+        if (string.IsNullOrWhiteSpace(processPath))
+        {
+            // LeiGod helper processes sometimes hide their image path. The process
+            // name filter is already specific, so still close them.
+            return true;
+        }
+
+        return IsProcessInInstallDirectory(processPath, normalizedInstallDirectory);
     }
 
     public static bool IsProcessInInstallDirectory(string? processPath, string installDirectory)
@@ -91,8 +82,97 @@ public sealed class LeigodProcessCloser
         return processDirectory.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
+    private int CloseMatchingProcesses(string normalizedInstallDirectory)
+    {
+        var closedCount = 0;
+
+        foreach (var processName in ProcessNames)
+        {
+            Process[] processes;
+            try
+            {
+                processes = _getProcessesByName(processName);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var process in processes)
+            {
+                using (process)
+                {
+                    if (process.Id == Environment.ProcessId)
+                    {
+                        continue;
+                    }
+
+                    if (!ShouldCloseProcess(process, normalizedInstallDirectory))
+                    {
+                        continue;
+                    }
+
+                    if (_closeProcess(process))
+                    {
+                        closedCount++;
+                    }
+                }
+            }
+        }
+
+        return closedCount;
+    }
+
+    private bool HasMatchingProcesses(string normalizedInstallDirectory)
+    {
+        foreach (var processName in ProcessNames)
+        {
+            Process[] processes;
+            try
+            {
+                processes = _getProcessesByName(processName);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var process in processes)
+            {
+                using (process)
+                {
+                    if (process.Id == Environment.ProcessId)
+                    {
+                        continue;
+                    }
+
+                    if (ShouldCloseProcess(process, normalizedInstallDirectory))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static string? TryGetProcessPath(Process process)
     {
+        try
+        {
+            var buffer = new StringBuilder(1024);
+            var size = buffer.Capacity;
+            if (QueryFullProcessImageName(process.Handle, 0, buffer, ref size))
+            {
+                return buffer.ToString();
+            }
+        }
+        catch
+        {
+            // Fall back to MainModule when the native query is unavailable.
+        }
+
         try
         {
             return process.MainModule?.FileName;
@@ -112,11 +192,6 @@ public sealed class LeigodProcessCloser
                 return false;
             }
 
-            if (process.CloseMainWindow() && process.WaitForExit(3000))
-            {
-                return true;
-            }
-
             process.Kill(entireProcessTree: true);
             process.WaitForExit(5000);
             return process.HasExited;
@@ -126,4 +201,11 @@ public sealed class LeigodProcessCloser
             return false;
         }
     }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(
+        IntPtr hProcess,
+        int dwFlags,
+        StringBuilder lpExeName,
+        ref int lpdwSize);
 }

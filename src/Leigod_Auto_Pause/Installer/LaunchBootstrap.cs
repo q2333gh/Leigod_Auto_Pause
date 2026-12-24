@@ -38,7 +38,7 @@ public sealed class LaunchBootstrap
 
         if (validCandidates.Count == 0)
         {
-            return new LaunchBootstrapResult(BootstrapAction.Abort, null, null, "未找到可安全操作的雷神安装目录。");
+            return new LaunchBootstrapResult(BootstrapAction.Abort, null, null, "Could not find a safe LeiGod install directory.");
         }
 
         var highestScore = validCandidates[0].Score;
@@ -48,7 +48,7 @@ public sealed class LaunchBootstrap
 
         if (topCandidates.Count > 1)
         {
-            return new LaunchBootstrapResult(BootstrapAction.Abort, null, null, "检测到多个同等可信的雷神安装目录，为避免误操作已停止。");
+            return new LaunchBootstrapResult(BootstrapAction.Abort, null, null, "Found multiple equally likely LeiGod install directories. Stopped to avoid modifying the wrong folder.");
         }
 
         var targetDirectory = topCandidates[0].DirectoryPath;
