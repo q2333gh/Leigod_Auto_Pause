@@ -5,9 +5,11 @@
 这个项目不是一个独立监控器，而是一个“启动器 + Electron 主进程补丁”的组合方案：
 
 1. C# 启动器先定位雷神加速器安装目录中的 `resources/app.asar`。
-2. 启动器解包 `app.asar`，把仓库根目录中的 [`main.js`](x:\code\Leigod_Auto_Pause\main.js) 覆盖到 `dist/main/main.js`。
+2. 启动器解包 `app.asar`，把远端插件脚本写入 `dist/main/plugin-entry.js`，保留 `dist/main/main.js` 原始加载器不变，并把 `package.json` 的 `main` 指向 `dist/main/plugin-entry.js`。
 3. 重新打包后，再启动雷神原始程序 `leigod_launcher.exe`。
-4. 被替换进去的 `main.js` 运行在雷神 Electron 主进程内，直接拦截雷神自己的 IPC、窗口事件和前端页面。
+4. 作为入口运行的插件脚本在雷神 Electron 主进程内执行（保留对 `./main.jsc` 的加载），直接拦截雷神自己的 IPC、窗口事件和前端页面。
+
+> 新版雷神的 `main.jsc` 会在 `app.ready` 前用 `original-fs` 读取 `app.asar` 并校验 `dist/main/main.js` 的内容，不一致就直接 `app.exit(0)` 静默退出。因此不再覆盖 `dist/main/main.js`；如果旧版补丁覆盖过它，重新打补丁时会恢复为原始 206 字节加载器。
 
 因此，本项目的核心能力不是“模拟用户点击”，而是“进入雷神应用内部，在它自己的执行链路里决定何时开始监控、何时暂停时长、何时更新界面状态”。
 
@@ -28,10 +30,11 @@
 - 解包、替换、重打包 `app.asar`。
 - 用本地配置记录补丁后的 `app.asar` 哈希和已应用 `main.js` 哈希，避免每次启动都重复打补丁。
 
-这里的更新判定有两层：
+这里的更新判定有三层：
 
-1. 当前 `app.asar` 哈希是否仍然等于上次打补丁后的哈希。
-2. 远端 `main.js` 哈希是否与本地已应用版本一致。
+1. 本地保存的补丁布局版本是否达到当前要求的版本（旧版覆盖 `main.js` 的布局会强制重打一次补丁迁移到新布局）。
+2. 当前 `app.asar` 哈希是否仍然等于上次打补丁后的哈希。
+3. 远端 `main.js` 哈希是否与本地已应用版本一致。
 
 只要任一条件不满足，就重新解包并覆盖。
 
@@ -252,7 +255,7 @@
 从代码看，项目仍有几个天然边界：
 
 - 依赖管理员权限和对安装目录中文件的写权限。
-- 强依赖雷神 Electron 包结构未发生重大变化，尤其是 `dist/main/main.js` 路径。
+- 强依赖雷神 Electron 包结构未发生重大变化（`dist/main/main.js` 加载器、`main.jsc` 入口以及 Electron 对 `package.json` `main` 的加载方式）。
 - 依赖雷神 IPC 通道名和页面 DOM 结构保持基本稳定。
 - 游戏识别准确率受 `CommunityGameDB`、IndexedDB 和 API 数据质量影响。
 - 关机场景的暂停依赖 `account_token` 成功捕获，以及系统可用的 `curl`。

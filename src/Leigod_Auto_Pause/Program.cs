@@ -19,7 +19,6 @@ class Program
     public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
 
     private const string JsDownloadUrl = "https://gitee.com/assortest/Leigod_Auto_Pause/raw/main/main.js";
-    private const string FileToReplace = "dist/main/main.js";
 
     static async Task Main(string[] args)
     {
@@ -163,6 +162,7 @@ class Program
     {
         string? tempDir = null;
         string? patchedAsarPath = null;
+        byte[]? originalMainJsBytes = null;
         try
         {
             Console.WriteLine("Looking for app.asar...");
@@ -193,9 +193,9 @@ class Program
             {
                 client.DefaultRequestHeaders.Add("User-Agent", "Leigod Auto Pause Patch Tool");
                 fileBytes = await client.GetByteArrayAsync(JsDownloadUrl);
-                var fileToReplacePath = Path.Combine(tempDir, FileToReplace);
-                await File.WriteAllBytesAsync(fileToReplacePath, fileBytes);
-                Console.WriteLine("Plugin script downloaded and replaced.");
+                originalMainJsBytes = PluginAsarLayout.Apply(tempDir, fileBytes);
+                Console.WriteLine($"Plugin script downloaded and written to {PluginAsarLayout.PluginEntryRelativePath}.");
+                Console.WriteLine("Original dist/main/main.js loader preserved and package.json entry updated.");
             }
 
             var backupAsarPath = asarPath + ".bak";
@@ -219,7 +219,7 @@ class Program
             ReplacePatchedAsar(installDirectory, patchedAsarPath, asarPath);
             Console.WriteLine("Overwrite succeeded.");
             Console.WriteLine("Verifying the patched app.asar...");
-            await VerifyPatchedAsarAsync(asarPath, fileBytes);
+            await VerifyPatchedAsarAsync(asarPath, fileBytes, originalMainJsBytes!);
             Console.WriteLine("Updating patch state...");
             Thread.Sleep(2000);
 
@@ -228,7 +228,8 @@ class Program
             Manager.Save(new AppSettings
             {
                 PatchedAsarHash = newAsarHash,
-                AppliedJsHash = newJsHash
+                AppliedJsHash = newJsHash,
+                PatchLayoutVersion = PluginAsarLayout.PatchLayoutVersion
             });
             Console.WriteLine("Patch state updated.");
         }
@@ -252,6 +253,12 @@ class Program
         if (settings is null || string.IsNullOrEmpty(settings.PatchedAsarHash))
         {
             PatchLog.Write("NeedUpdate=true because no previous patch state was found.");
+            return true;
+        }
+
+        if (settings.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion)
+        {
+            PatchLog.Write($"NeedUpdate=true because patch layout version changed. current={settings.PatchLayoutVersion}; required={PluginAsarLayout.PatchLayoutVersion}");
             return true;
         }
 
@@ -445,7 +452,7 @@ class Program
             lastError);
     }
 
-    private static async Task VerifyPatchedAsarAsync(string asarPath, byte[] expectedFileBytes)
+    private static async Task VerifyPatchedAsarAsync(string asarPath, byte[] expectedPluginBytes, byte[] expectedMainJsBytes)
     {
         if (!File.Exists(asarPath))
         {
@@ -464,18 +471,7 @@ class Program
                 extractor.Extract();
             }
 
-            var extractedFilePath = ArchivePathSafety.CombineWithinRoot(verificationDir, FileToReplace);
-            if (!File.Exists(extractedFilePath))
-            {
-                throw new InvalidDataException($"Verification failed: {FileToReplace} was not found in the patched app.asar.");
-            }
-
-            var actualFileBytes = await File.ReadAllBytesAsync(extractedFilePath);
-            if (!actualFileBytes.AsSpan().SequenceEqual(expectedFileBytes))
-            {
-                throw new InvalidDataException("Verification failed: patched main.js does not match the downloaded file.");
-            }
-
+            await Task.Run(() => PluginAsarLayout.Verify(verificationDir, expectedPluginBytes, expectedMainJsBytes));
             Console.WriteLine("Overwrite verification succeeded.");
         }
         finally

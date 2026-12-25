@@ -57,6 +57,7 @@ namespace SettingManager
     {
         public string PatchedAsarHash { get; set; } = string.Empty;
         public string AppliedJsHash { get; set; } = string.Empty;
+        public int PatchLayoutVersion { get; set; }
     }
 
 }
