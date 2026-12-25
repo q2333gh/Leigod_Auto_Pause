@@ -12,7 +12,8 @@ public static class PluginAsarLayout
     public const string PackageJsonRelativePath = "package.json";
 
     // Layout 1 overwrote dist/main/main.js directly and is blocked by LeiGod main.jsc's pre-ready check.
-    public const int PatchLayoutVersion = 2;
+    // Layout 3 tightened the stock-loader check so modified loaders (e.g. prefixed comments) are restored too.
+    public const int PatchLayoutVersion = 3;
 
     private const string StockMainJsLoader =
         "try{\"use strict\";\n" +
@@ -105,8 +106,9 @@ public static class PluginAsarLayout
             return false;
         }
 
-        var text = Encoding.UTF8.GetString(content);
-        return text.Contains("require(", StringComparison.Ordinal) &&
+        var text = Encoding.UTF8.GetString(content).TrimStart();
+        return text.StartsWith("try", StringComparison.Ordinal) &&
+            text.Contains("require(", StringComparison.Ordinal) &&
             text.Contains("./main.jsc", StringComparison.Ordinal);
     }
 }

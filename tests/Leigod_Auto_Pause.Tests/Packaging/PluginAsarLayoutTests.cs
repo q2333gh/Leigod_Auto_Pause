@@ -93,10 +93,26 @@ public class PluginAsarLayoutTests
     }
 
     [Fact]
-    public void PatchLayoutVersion_IsTwoSoLegacySettingsForceRePatch()
+    public void Apply_OnCommentPrefixedLoader_RestoresStockLoader()
     {
-        Assert.Equal(2, PluginAsarLayout.PatchLayoutVersion);
+        using var dir = new TempAsarDirectory();
+        var tampered = Encoding.UTF8.GetBytes("// test\n" + Encoding.UTF8.GetString(PluginAsarLayout.OriginalMainJsLoaderBytes));
+        File.WriteAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath), tampered);
+        var plugin = BuildPluginBytes("console.log('plugin');");
+
+        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin);
+
+        Assert.Equal(PluginAsarLayout.OriginalMainJsLoaderBytes, originalMainJs);
+        Assert.Equal(originalMainJs, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath)));
+        PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs);
+    }
+
+    [Fact]
+    public void PatchLayoutVersion_IsThreeSoLegacySettingsForceRePatch()
+    {
+        Assert.Equal(3, PluginAsarLayout.PatchLayoutVersion);
         Assert.True(new AppSettings().PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
+        Assert.True(new AppSettings { PatchLayoutVersion = 2 }.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
     }
 
     private static byte[] BuildPluginBytes(string body, int repeat = 1)
