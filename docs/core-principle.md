@@ -5,9 +5,9 @@
 这个项目不是一个独立监控器，而是一个“启动器 + Electron 主进程补丁”的组合方案：
 
 1. C# 启动器先定位雷神加速器安装目录中的 `resources/app.asar`。
-2. 启动器解包 `app.asar`，把远端插件脚本写入 `dist/main/plugin-entry.js`，保留 `dist/main/main.js` 原始加载器不变，并把 `package.json` 的 `main` 指向 `dist/main/plugin-entry.js`。
+2. 启动器解包 `app.asar`，写入 **exe 内嵌的插件脚本**到 `dist/main/plugin-upstream.js`（与仓库 `main.js` 字节一致，完全离线、不访问 Gitee），写入本地包装入口 `dist/main/plugin-entry.js`，保留 `dist/main/main.js` 原始加载器不变，并把 `package.json` 的 `main` 指向 `dist/main/plugin-entry.js`。
 3. 重新打包后，再启动雷神原始程序 `leigod_launcher.exe`。
-4. 作为入口运行的插件脚本在雷神 Electron 主进程内执行（保留对 `./main.jsc` 的加载），直接拦截雷神自己的 IPC、窗口事件和前端页面。
+4. 包装入口读取本地 `%APPDATA%\LeigodPatcher\plugin-config.json` 超时配置后加载原版插件脚本；插件脚本在雷神 Electron 主进程内执行（保留对 `./main.jsc` 的加载），直接拦截雷神自己的 IPC、窗口事件和前端页面。
 
 > 新版雷神有两层拦截：
 > 1. `main.jsc` 会在 `app.ready` 前用 `original-fs` 读取 `app.asar` 并校验 `dist/main/main.js` 的内容，不一致就直接 `app.exit(0)` 静默退出。因此不再覆盖 `dist/main/main.js`，插件改由 `package.json` 的 `main` 指向 `dist/main/plugin-entry.js`；如果旧版补丁覆盖过 `main.js`，重新打补丁时会恢复为原始 206 字节加载器。
@@ -30,7 +30,7 @@
 
 - 要求管理员权限运行。
 - 检查当前目录下是否存在 `resources/app.asar`。
-- 下载远端最新补丁脚本 `main.js`。
+- 从 exe 内置资源读取补丁脚本 `main.js`（与仓库根目录 `main.js` 一致，离线可用，不访问 Gitee）。
 - 解包、替换、重打包 `app.asar`。
 - 用本地配置记录补丁后的 `app.asar` 哈希和已应用 `main.js` 哈希，避免每次启动都重复打补丁。
 
@@ -38,7 +38,7 @@
 
 1. 本地保存的补丁布局版本是否达到当前要求的版本（旧版覆盖 `main.js` 的布局会强制重打一次补丁迁移到新布局）。
 2. 当前 `app.asar` 哈希是否仍然等于上次打补丁后的哈希。
-3. 远端 `main.js` 哈希是否与本地已应用版本一致。
+3. 内置 `main.js` 哈希是否与本地已应用版本一致（本地比对，不访问网络）。
 
 只要任一条件不满足，就重新解包并覆盖。
 
@@ -161,18 +161,18 @@
 
 行为：
 
-- 每 10 秒检查一次目标进程是否仍在运行。
+- 原生 API 模式每 2 秒检查一次目标进程是否仍在运行（tasklist 兼容模式每 10 秒一次）。
 - 只要游戏还在，就保持激活状态。
 - 一旦发现进程消失，立刻切换到 `COUNTING`。
 
 ### 3. `COUNTING`
 
-宽限倒计时状态，默认 10 分钟。
+宽限倒计时状态，代码兜底默认 10 分钟（可通过界面弹窗或 `plugin-config.json` 的 `graceTimeoutMs` 覆盖；`plugin-config.json` 非 null 时优先）。另外还有一种 `WAITING` 首次启动等待状态，默认 3 分钟（`startupWaitTimeoutMs` 可配置）。
 
 行为：
 
-- 每 100ms 刷新倒计时显示。
-- 每 5 秒重新检查一次目标进程是否已重新启动。
+- 每 500ms 刷新一次倒计时显示。
+- 原生 API 模式每 1 秒检查一次目标进程是否已重新启动（tasklist 兼容模式每 5 秒一次）。
 - 倒计时结束时再做一次最终进程检查。
 
 分支：

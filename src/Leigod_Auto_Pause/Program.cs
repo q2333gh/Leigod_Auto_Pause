@@ -18,7 +18,7 @@ class Program
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     public static extern int MessageBox(IntPtr hWnd, string text, string caption, uint type);
 
-    private const string JsDownloadUrl = "https://gitee.com/assortest/Leigod_Auto_Pause/raw/main/main.js";
+    // Plugin script is embedded in this executable so patching and startup never depend on Gitee.
 
     static async Task Main(string[] args)
     {
@@ -125,6 +125,7 @@ class Program
 
         var asarPath = Path.Combine(normalizedCurrentDirectory, "resources", "app.asar");
         PatchLog.Write($"asarPath={asarPath}");
+        EnsureExternalPluginConfigTemplate();
 
         if (await NeedUpdate(asarPath))
         {
@@ -160,6 +161,23 @@ class Program
         LaunchLeigod(normalizedCurrentDirectory);
     }
 
+    private static void EnsureExternalPluginConfigTemplate()
+    {
+        try
+        {
+            var configPath = PluginRuntimeConfig.GetDefaultConfigPath();
+            var existed = File.Exists(configPath);
+            PluginRuntimeConfig.EnsureTemplate(configPath);
+            PatchLog.Write(existed
+                ? $"External plugin config path={configPath} (loaded by wrapper on start)."
+                : $"Created default external plugin config at {configPath} (graceTimeoutMs=60000).");
+        }
+        catch (Exception ex)
+        {
+            PatchLog.Write($"External plugin config template skipped: {ex.Message}");
+        }
+    }
+
     private static void EnsureSdkVerifyPatchBeforeLaunch(string installDirectory)
     {
         try
@@ -180,6 +198,7 @@ class Program
         string? tempDir = null;
         string? patchedAsarPath = null;
         byte[]? originalMainJsBytes = null;
+        byte[]? wrapperBytes = null;
         try
         {
             Console.WriteLine("Looking for app.asar...");
@@ -202,18 +221,13 @@ class Program
             }
 
             Console.WriteLine("Extraction finished.");
-            Console.WriteLine("Downloading plugin script...");
-            Console.WriteLine($"URL: {JsDownloadUrl}");
+            Console.WriteLine("Using embedded plugin script (offline, no Gitee access).");
 
-            byte[] fileBytes;
-            using (var client = new HttpClient())
-            {
-                client.DefaultRequestHeaders.Add("User-Agent", "Leigod Auto Pause Patch Tool");
-                fileBytes = await client.GetByteArrayAsync(JsDownloadUrl);
-                originalMainJsBytes = PluginAsarLayout.Apply(tempDir, fileBytes);
-                Console.WriteLine($"Plugin script downloaded and written to {PluginAsarLayout.PluginEntryRelativePath}.");
-                Console.WriteLine("Original dist/main/main.js loader preserved and package.json entry updated.");
-            }
+            byte[] fileBytes = PluginScriptAssets.LoadUpstreamPluginBytes();
+            wrapperBytes = PluginScriptAssets.LoadWrapperScriptBytes();
+            originalMainJsBytes = PluginAsarLayout.Apply(tempDir, fileBytes, wrapperBytes);
+            Console.WriteLine($"Plugin script written to {PluginAsarLayout.UpstreamPluginRelativePath} and wrapper to {PluginAsarLayout.PluginEntryRelativePath}.");
+            Console.WriteLine("Original dist/main/main.js loader preserved and package.json entry updated.");
 
             var backupAsarPath = asarPath + ".bak";
             if (!File.Exists(backupAsarPath))
@@ -236,7 +250,7 @@ class Program
             ReplacePatchedAsar(installDirectory, patchedAsarPath, asarPath);
             Console.WriteLine("Overwrite succeeded.");
             Console.WriteLine("Verifying the patched app.asar...");
-            await VerifyPatchedAsarAsync(asarPath, fileBytes, originalMainJsBytes!);
+            await VerifyPatchedAsarAsync(asarPath, fileBytes, wrapperBytes!, originalMainJsBytes!);
             Console.WriteLine("Updating patch state...");
             Thread.Sleep(2000);
 
@@ -264,35 +278,33 @@ class Program
         return true;
     }
 
-    public static async Task<bool> NeedUpdate(string asarPath)
+    public static Task<bool> NeedUpdate(string asarPath)
     {
         var settings = Manager.Load();
         if (settings is null || string.IsNullOrEmpty(settings.PatchedAsarHash))
         {
             PatchLog.Write("NeedUpdate=true because no previous patch state was found.");
-            return true;
+            return Task.FromResult(true);
         }
 
         if (settings.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion)
         {
             PatchLog.Write($"NeedUpdate=true because patch layout version changed. current={settings.PatchLayoutVersion}; required={PluginAsarLayout.PatchLayoutVersion}");
-            return true;
+            return Task.FromResult(true);
         }
 
         var currentAsarHash = GetFileSha256(asarPath);
         if (!string.Equals(currentAsarHash, settings.PatchedAsarHash, StringComparison.OrdinalIgnoreCase))
         {
             PatchLog.Write($"NeedUpdate=true because app.asar hash changed. current={currentAsarHash}; saved={settings.PatchedAsarHash}");
-            return true;
+            return Task.FromResult(true);
         }
 
-        using var client = new HttpClient();
-        client.DefaultRequestHeaders.Add("User-Agent", "Leigod Auto Pause Patch Tool");
-        var jsBytes = await client.GetByteArrayAsync(JsDownloadUrl);
-        var remoteJsHash = GetBytesSha256(jsBytes);
-        var needsUpdate = !string.Equals(remoteJsHash, settings.AppliedJsHash, StringComparison.OrdinalIgnoreCase);
-        PatchLog.Write($"NeedUpdate={needsUpdate}; remoteJs={remoteJsHash}; savedJs={settings.AppliedJsHash}");
-        return needsUpdate;
+        // Compare against the embedded plugin script instead of fetching Gitee over network.
+        var embeddedJsHash = GetBytesSha256(PluginScriptAssets.LoadUpstreamPluginBytes());
+        var needsUpdate = !string.Equals(embeddedJsHash, settings.AppliedJsHash, StringComparison.OrdinalIgnoreCase);
+        PatchLog.Write($"NeedUpdate={needsUpdate}; embeddedJs={embeddedJsHash}; savedJs={settings.AppliedJsHash} (offline check, no Gitee)");
+        return Task.FromResult(needsUpdate);
     }
 
     public static string GetFileSha256(string filePath)
@@ -469,7 +481,7 @@ class Program
             lastError);
     }
 
-    private static async Task VerifyPatchedAsarAsync(string asarPath, byte[] expectedPluginBytes, byte[] expectedMainJsBytes)
+    private static async Task VerifyPatchedAsarAsync(string asarPath, byte[] expectedPluginBytes, byte[] expectedWrapperBytes, byte[] expectedMainJsBytes)
     {
         if (!File.Exists(asarPath))
         {
@@ -488,7 +500,7 @@ class Program
                 extractor.Extract();
             }
 
-            await Task.Run(() => PluginAsarLayout.Verify(verificationDir, expectedPluginBytes, expectedMainJsBytes));
+            await Task.Run(() => PluginAsarLayout.Verify(verificationDir, expectedPluginBytes, expectedWrapperBytes, expectedMainJsBytes));
             Console.WriteLine("Overwrite verification succeeded.");
         }
         finally

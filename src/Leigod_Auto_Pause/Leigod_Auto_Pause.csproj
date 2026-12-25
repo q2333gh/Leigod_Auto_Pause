@@ -23,6 +23,8 @@
 
   <ItemGroup>
     <Content Include="11.ico" />
+    <EmbeddedResource Include="..\..\main.js" Link="PluginAssets\main.js" LogicalName="Leigod_Auto_Pause.Plugin.main.js" />
+    <EmbeddedResource Include="Wrapper\plugin-wrapper.js" Link="PluginAssets\plugin-wrapper.js" LogicalName="Leigod_Auto_Pause.Plugin.plugin-wrapper.js" />
   </ItemGroup>
 
   <ItemGroup>

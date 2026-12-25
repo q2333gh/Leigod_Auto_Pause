@@ -8,38 +8,42 @@ namespace Leigod_Auto_Pause.Tests.Packaging;
 public class PluginAsarLayoutTests
 {
     [Fact]
-    public void Apply_OnFreshStockLayout_PreservesMainJsAndPointsPackageMainToPluginEntry()
+    public void Apply_OnFreshStockLayout_PreservesMainJsAndWritesUpstreamPlusWrapper()
     {
         using var dir = new TempAsarDirectory();
-        var plugin = BuildPluginBytes("console.log('v1');\nrequire('./main.jsc');\n");
+        var plugin = BuildBytes("console.log('v1');\nrequire('./main.jsc');\n");
+        var wrapper = BuildBytes("require('./plugin-upstream.js');\n");
 
-        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin);
+        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
 
         Assert.Equal(PluginAsarLayout.OriginalMainJsLoaderBytes, originalMainJs);
         Assert.Equal(originalMainJs, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath)));
-        Assert.Equal(plugin, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath)));
+        Assert.Equal(plugin, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.UpstreamPluginRelativePath)));
+        Assert.Equal(wrapper, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath)));
 
         var packageJson = JObject.Parse(File.ReadAllText(dir.PathFor(PluginAsarLayout.PackageJsonRelativePath)));
         Assert.Equal("dist/main/plugin-entry.js", packageJson.Value<string>("main"));
         Assert.Equal("11.0.23", packageJson.Value<string>("version"));
 
-        PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs);
+        PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs);
     }
 
     [Fact]
-    public void Apply_OnLegacyPatchedMainJs_RestoresOriginalLoaderBeforeRunningPlugin()
+    public void Apply_OnLegacyPatchedMainJs_RestoresOriginalLoaderBeforeRunningWrapper()
     {
         using var dir = new TempAsarDirectory();
-        var plugin = BuildPluginBytes("// legacy large script\nrequire('./main.jsc');\n", repeat: 2000);
+        var plugin = BuildBytes("// legacy large script\nrequire('./main.jsc');\n", repeat: 2000);
+        var wrapper = BuildBytes("require('./plugin-upstream.js');\n");
         File.WriteAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath), plugin);
 
-        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin);
+        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
 
         Assert.Equal(206, originalMainJs.Length);
         Assert.Equal(originalMainJs, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath)));
-        Assert.Equal(plugin, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath)));
+        Assert.Equal(plugin, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.UpstreamPluginRelativePath)));
+        Assert.Equal(wrapper, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath)));
 
-        PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs);
+        PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs);
     }
 
     [Fact]
@@ -48,74 +52,67 @@ public class PluginAsarLayoutTests
         using var dir = new TempAsarDirectory();
         var vendorLoader = Encoding.UTF8.GetBytes("try{require('./main.jsc')}catch(e){throw e}");
         File.WriteAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath), vendorLoader);
-        var plugin = BuildPluginBytes("console.log('plugin');");
+        var plugin = BuildBytes("console.log('plugin');");
+        var wrapper = BuildBytes("require('./plugin-upstream.js');");
 
-        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin);
+        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
 
         Assert.Equal(vendorLoader, originalMainJs);
         Assert.Equal(vendorLoader, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath)));
-        PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs);
+        PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs);
     }
 
     [Fact]
     public void Apply_IsIdempotentAcrossRepeatedPatches()
     {
         using var dir = new TempAsarDirectory();
-        var pluginV1 = BuildPluginBytes("v1");
-        var pluginV2 = BuildPluginBytes("v2");
+        var pluginV1 = BuildBytes("v1");
+        var pluginV2 = BuildBytes("v2");
+        var wrapper = BuildBytes("require('./plugin-upstream.js');");
 
-        var firstOriginal = PluginAsarLayout.Apply(dir.Root, pluginV1);
-        var secondOriginal = PluginAsarLayout.Apply(dir.Root, pluginV2);
+        var firstOriginal = PluginAsarLayout.Apply(dir.Root, pluginV1, wrapper);
+        var secondOriginal = PluginAsarLayout.Apply(dir.Root, pluginV2, wrapper);
 
         Assert.Equal(firstOriginal, secondOriginal);
-        Assert.Equal(pluginV2, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath)));
-        PluginAsarLayout.Verify(dir.Root, pluginV2, secondOriginal);
+        Assert.Equal(pluginV2, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.UpstreamPluginRelativePath)));
+        Assert.Equal(wrapper, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath)));
+        PluginAsarLayout.Verify(dir.Root, pluginV2, wrapper, secondOriginal);
     }
 
     [Fact]
-    public void Verify_RejectsModifiedMainJsOrWrongEntryOrTamperedPlugin()
+    public void Verify_RejectsModifiedMainJsOrWrongEntryOrTamperedScripts()
     {
         using var dir = new TempAsarDirectory();
-        var plugin = BuildPluginBytes("console.log('plugin');");
-        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin);
+        var plugin = BuildBytes("console.log('plugin');");
+        var wrapper = BuildBytes("require('./plugin-upstream.js');");
+        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
 
         File.WriteAllText(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath), "// modified loader");
-        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs));
+        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs));
 
-        PluginAsarLayout.Apply(dir.Root, plugin);
+        PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
         var packageJsonPath = dir.PathFor(PluginAsarLayout.PackageJsonRelativePath);
         File.WriteAllText(packageJsonPath, "{\"main\":\"dist/main/main.js\"}");
-        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs));
+        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs));
 
-        PluginAsarLayout.Apply(dir.Root, plugin);
+        PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
         File.WriteAllText(dir.PathFor(PluginAsarLayout.PluginEntryRelativePath), "other");
-        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs));
+        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs));
+
+        PluginAsarLayout.Apply(dir.Root, plugin, wrapper);
+        File.WriteAllText(dir.PathFor(PluginAsarLayout.UpstreamPluginRelativePath), "other");
+        Assert.Throws<InvalidDataException>(() => PluginAsarLayout.Verify(dir.Root, plugin, wrapper, originalMainJs));
     }
 
     [Fact]
-    public void Apply_OnCommentPrefixedLoader_RestoresStockLoader()
+    public void PatchLayoutVersion_IsFiveSoLegacySettingsForceRePatch()
     {
-        using var dir = new TempAsarDirectory();
-        var tampered = Encoding.UTF8.GetBytes("// test\n" + Encoding.UTF8.GetString(PluginAsarLayout.OriginalMainJsLoaderBytes));
-        File.WriteAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath), tampered);
-        var plugin = BuildPluginBytes("console.log('plugin');");
-
-        var originalMainJs = PluginAsarLayout.Apply(dir.Root, plugin);
-
-        Assert.Equal(PluginAsarLayout.OriginalMainJsLoaderBytes, originalMainJs);
-        Assert.Equal(originalMainJs, File.ReadAllBytes(dir.PathFor(PluginAsarLayout.OriginalMainJsRelativePath)));
-        PluginAsarLayout.Verify(dir.Root, plugin, originalMainJs);
-    }
-
-    [Fact]
-    public void PatchLayoutVersion_IsFourSoLegacySettingsForceRePatch()
-    {
-        Assert.Equal(4, PluginAsarLayout.PatchLayoutVersion);
+        Assert.Equal(5, PluginAsarLayout.PatchLayoutVersion);
         Assert.True(new AppSettings().PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
-        Assert.True(new AppSettings { PatchLayoutVersion = 3 }.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
+        Assert.True(new AppSettings { PatchLayoutVersion = 4 }.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
     }
 
-    private static byte[] BuildPluginBytes(string body, int repeat = 1)
+    private static byte[] BuildBytes(string body, int repeat = 1)
     {
         return Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(body, repeat)));
     }

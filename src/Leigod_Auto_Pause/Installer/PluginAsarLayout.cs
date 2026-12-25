@@ -9,12 +9,14 @@ public static class PluginAsarLayout
 {
     public const string OriginalMainJsRelativePath = "dist/main/main.js";
     public const string PluginEntryRelativePath = "dist/main/plugin-entry.js";
+    public const string UpstreamPluginRelativePath = "dist/main/plugin-upstream.js";
     public const string PackageJsonRelativePath = "package.json";
 
     // Layout 1 overwrote dist/main/main.js directly and is blocked by LeiGod main.jsc's pre-ready check.
     // Layout 3 tightened the stock-loader check so modified loaders (e.g. prefixed comments) are restored too.
     // Layout 4 pairs the side-entry layout with disabling LeiGod SDK's VerifyAppAsar MD5 kill check.
-    public const int PatchLayoutVersion = 4;
+    // Layout 5 adds an embedded offline upstream script plus a wrapper entry for external timeout config.
+    public const int PatchLayoutVersion = 5;
 
     private const string StockMainJsLoader =
         "try{\"use strict\";\n" +
@@ -24,14 +26,19 @@ public static class PluginAsarLayout
 
     public static byte[] OriginalMainJsLoaderBytes => Encoding.UTF8.GetBytes(StockMainJsLoader);
 
-    public static byte[] Apply(string extractedAsarDirectory, byte[] pluginScriptBytes)
+    public static byte[] Apply(string extractedAsarDirectory, byte[] upstreamPluginBytes, byte[] wrapperScriptBytes)
     {
-        if (pluginScriptBytes is null || pluginScriptBytes.Length == 0)
+        if (upstreamPluginBytes is null || upstreamPluginBytes.Length == 0)
         {
-            throw new ArgumentException("Plugin script must not be empty.", nameof(pluginScriptBytes));
+            throw new ArgumentException("Upstream plugin script must not be empty.", nameof(upstreamPluginBytes));
+        }
+        if (wrapperScriptBytes is null || wrapperScriptBytes.Length == 0)
+        {
+            throw new ArgumentException("Wrapper script must not be empty.", nameof(wrapperScriptBytes));
         }
 
         var mainJsPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, OriginalMainJsRelativePath);
+        var upstreamPluginPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, UpstreamPluginRelativePath);
         var pluginEntryPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, PluginEntryRelativePath);
         var packageJsonPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, PackageJsonRelativePath);
 
@@ -54,7 +61,8 @@ public static class PluginAsarLayout
             File.WriteAllBytes(mainJsPath, originalMainJs);
         }
 
-        File.WriteAllBytes(pluginEntryPath, pluginScriptBytes);
+        File.WriteAllBytes(upstreamPluginPath, upstreamPluginBytes);
+        File.WriteAllBytes(pluginEntryPath, wrapperScriptBytes);
 
         var packageJsonText = File.ReadAllText(packageJsonPath);
         var packageJson = JObject.Parse(packageJsonText);
@@ -64,9 +72,14 @@ public static class PluginAsarLayout
         return originalMainJs;
     }
 
-    public static void Verify(string extractedAsarDirectory, byte[] expectedPluginBytes, byte[] expectedMainJsBytes)
+    public static void Verify(
+        string extractedAsarDirectory,
+        byte[] expectedUpstreamPluginBytes,
+        byte[] expectedWrapperBytes,
+        byte[] expectedMainJsBytes)
     {
         var mainJsPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, OriginalMainJsRelativePath);
+        var upstreamPluginPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, UpstreamPluginRelativePath);
         var pluginEntryPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, PluginEntryRelativePath);
         var packageJsonPath = ArchivePathSafety.CombineWithinRoot(extractedAsarDirectory, PackageJsonRelativePath);
 
@@ -75,10 +88,21 @@ public static class PluginAsarLayout
             throw new InvalidDataException($"Verification failed: {PluginEntryRelativePath} was not found in the patched app.asar.");
         }
 
-        var actualPluginBytes = File.ReadAllBytes(pluginEntryPath);
-        if (!actualPluginBytes.AsSpan().SequenceEqual(expectedPluginBytes))
+        var actualWrapperBytes = File.ReadAllBytes(pluginEntryPath);
+        if (!actualWrapperBytes.AsSpan().SequenceEqual(expectedWrapperBytes))
         {
-            throw new InvalidDataException($"Verification failed: {PluginEntryRelativePath} does not match the downloaded file.");
+            throw new InvalidDataException($"Verification failed: {PluginEntryRelativePath} does not match the embedded wrapper script.");
+        }
+
+        if (!File.Exists(upstreamPluginPath))
+        {
+            throw new InvalidDataException($"Verification failed: {UpstreamPluginRelativePath} was not found in the patched app.asar.");
+        }
+
+        var actualUpstreamBytes = File.ReadAllBytes(upstreamPluginPath);
+        if (!actualUpstreamBytes.AsSpan().SequenceEqual(expectedUpstreamPluginBytes))
+        {
+            throw new InvalidDataException($"Verification failed: {UpstreamPluginRelativePath} does not match the embedded plugin script.");
         }
 
         if (!File.Exists(mainJsPath))
