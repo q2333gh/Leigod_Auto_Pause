@@ -13,7 +13,8 @@ public static class PluginAsarLayout
 
     // Layout 1 overwrote dist/main/main.js directly and is blocked by LeiGod main.jsc's pre-ready check.
     // Layout 3 tightened the stock-loader check so modified loaders (e.g. prefixed comments) are restored too.
-    public const int PatchLayoutVersion = 3;
+    // Layout 4 pairs the side-entry layout with disabling LeiGod SDK's VerifyAppAsar MD5 kill check.
+    public const int PatchLayoutVersion = 4;
 
     private const string StockMainJsLoader =
         "try{\"use strict\";\n" +

@@ -108,11 +108,11 @@ public class PluginAsarLayoutTests
     }
 
     [Fact]
-    public void PatchLayoutVersion_IsThreeSoLegacySettingsForceRePatch()
+    public void PatchLayoutVersion_IsFourSoLegacySettingsForceRePatch()
     {
-        Assert.Equal(3, PluginAsarLayout.PatchLayoutVersion);
+        Assert.Equal(4, PluginAsarLayout.PatchLayoutVersion);
         Assert.True(new AppSettings().PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
-        Assert.True(new AppSettings { PatchLayoutVersion = 2 }.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
+        Assert.True(new AppSettings { PatchLayoutVersion = 3 }.PatchLayoutVersion < PluginAsarLayout.PatchLayoutVersion);
     }
 
     private static byte[] BuildPluginBytes(string body, int repeat = 1)

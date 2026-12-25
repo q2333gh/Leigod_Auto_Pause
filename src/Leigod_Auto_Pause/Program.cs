@@ -137,6 +137,7 @@ class Program
             {
                 Console.ForegroundColor = ConsoleColor.Green;
                 Console.WriteLine("Starting LeiGod...");
+                EnsureSdkVerifyPatchBeforeLaunch(normalizedCurrentDirectory);
                 LaunchLeigod(normalizedCurrentDirectory);
             }
             else
@@ -155,7 +156,23 @@ class Program
         }
 
         PatchLog.Write("No update needed. Starting LeiGod.");
+        EnsureSdkVerifyPatchBeforeLaunch(normalizedCurrentDirectory);
         LaunchLeigod(normalizedCurrentDirectory);
+    }
+
+    private static void EnsureSdkVerifyPatchBeforeLaunch(string installDirectory)
+    {
+        try
+        {
+            var ok = SdkVerifyPatch.EnsurePatchedForInstall(installDirectory, msg => PatchLog.Write(msg));
+            PatchLog.Write(ok
+                ? "SDK verify_app_asar hook ready."
+                : "SDK verify_app_asar hook not ready (asar MD5 guard may still close LeiGod).");
+        }
+        catch (Exception ex)
+        {
+            PatchLog.Write($"SDK verify_app_asar hook error: {ex.Message}");
+        }
     }
 
     public static async Task<bool> ApplyPatch(string asarPath)

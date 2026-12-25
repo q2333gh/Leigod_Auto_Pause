@@ -9,7 +9,11 @@
 3. 重新打包后，再启动雷神原始程序 `leigod_launcher.exe`。
 4. 作为入口运行的插件脚本在雷神 Electron 主进程内执行（保留对 `./main.jsc` 的加载），直接拦截雷神自己的 IPC、窗口事件和前端页面。
 
-> 新版雷神的 `main.jsc` 会在 `app.ready` 前用 `original-fs` 读取 `app.asar` 并校验 `dist/main/main.js` 的内容，不一致就直接 `app.exit(0)` 静默退出。因此不再覆盖 `dist/main/main.js`；如果旧版补丁覆盖过它，重新打补丁时会恢复为原始 206 字节加载器。
+> 新版雷神有两层拦截：
+> 1. `main.jsc` 会在 `app.ready` 前用 `original-fs` 读取 `app.asar` 并校验 `dist/main/main.js` 的内容，不一致就直接 `app.exit(0)` 静默退出。因此不再覆盖 `dist/main/main.js`，插件改由 `package.json` 的 `main` 指向 `dist/main/plugin-entry.js`；如果旧版补丁覆盖过 `main.js`，重新打补丁时会恢复为原始 206 字节加载器。
+> 2. `leishenSdk.exe` 的 `CLogicHelper::VerifyAppAsar`（受服务端配置 `verify_app_asar=1` 控制）会对整个 `resources\app.asar` 文件计算 MD5，与远端 XML 文件清单不一致时写入 `verify_result.txt`，并调用 `TerminateProcess` 杀掉 `leigod.exe` 和 SDK 自身（表现为窗口出现后约 1~3 秒所有进程退出码 0 消失）。即使 `main.js` 原封不动，只要 asar 被重新打包就会触发。
+>
+> 因此启动器在每次启动前还会幂等检查 `resources/leishenSdk/leishenSdk.exe`：若发现 `VerifyAppAsar` 中 `cmp [eax+0x2c8], 1; je rel8` 的唯一字节序列，就把 `je` 改为 `90 90`，让它走雷神内置的 `no need verify app_asar` 直接返回分支（不改系统、不依赖 Gitee 改动）。原始 `leishenSdk.exe` 备份在同目录 `.autopause-bak`（仅备份参考，升级雷神后按当前新文件重新打补丁）。
 
 因此，本项目的核心能力不是“模拟用户点击”，而是“进入雷神应用内部，在它自己的执行链路里决定何时开始监控、何时暂停时长、何时更新界面状态”。
 
